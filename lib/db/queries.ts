@@ -15,6 +15,8 @@ import {
   message,
   vote,
   type DBMessage,
+  transaction,
+  groceryItem,
 } from './schema';
 import { ArtifactKind } from '@/components/artifact';
 
@@ -346,6 +348,159 @@ export async function updateChatVisiblityById({
     return await db.update(chat).set({ visibility }).where(eq(chat.id, chatId));
   } catch (error) {
     console.error('Failed to update chat visibility in database');
+    throw error;
+  }
+}
+
+export async function getTransactionsByUserId({ userId }: { userId: string }) {
+  try {
+    return await db
+      .select()
+      .from(transaction)
+      .where(eq(transaction.userId, userId))
+      .orderBy(desc(transaction.occurredAt), desc(transaction.createdAt));
+  } catch (error) {
+    console.error('Failed to get transactions by user from database');
+    throw error;
+  }
+}
+
+export async function createTransaction({
+  userId,
+  description,
+  category,
+  type,
+  amountInCents,
+  occurredAt,
+}: {
+  userId: string;
+  description: string;
+  category: string;
+  type: 'income' | 'expense';
+  amountInCents: number;
+  occurredAt: Date;
+}) {
+  try {
+    return await db.insert(transaction).values({
+      userId,
+      description,
+      category,
+      type,
+      amountInCents,
+      occurredAt,
+      createdAt: new Date(),
+    });
+  } catch (error) {
+    console.error('Failed to create transaction in database');
+    throw error;
+  }
+}
+
+export async function deleteTransactionById({
+  id,
+  userId,
+}: {
+  id: string;
+  userId: string;
+}) {
+  try {
+    return await db
+      .delete(transaction)
+      .where(and(eq(transaction.id, id), eq(transaction.userId, userId)));
+  } catch (error) {
+    console.error('Failed to delete transaction by id from database');
+    throw error;
+  }
+}
+
+export async function getGroceryItemsByUserId({ userId }: { userId: string }) {
+  try {
+    return await db
+      .select()
+      .from(groceryItem)
+      .where(eq(groceryItem.userId, userId))
+      .orderBy(asc(groceryItem.completed), desc(groceryItem.createdAt));
+  } catch (error) {
+    console.error('Failed to get grocery items by user from database');
+    throw error;
+  }
+}
+
+export async function createGroceryItem({
+  userId,
+  name,
+  quantity,
+  category,
+}: {
+  userId: string;
+  name: string;
+  quantity?: string;
+  category: string;
+}) {
+  try {
+    return await db.insert(groceryItem).values({
+      userId,
+      name,
+      quantity,
+      category,
+      createdAt: new Date(),
+    });
+  } catch (error) {
+    console.error('Failed to create grocery item in database');
+    throw error;
+  }
+}
+
+export async function updateGroceryItemCompleted({
+  id,
+  userId,
+  completed,
+}: {
+  id: string;
+  userId: string;
+  completed: boolean;
+}) {
+  try {
+    return await db
+      .update(groceryItem)
+      .set({ completed })
+      .where(and(eq(groceryItem.id, id), eq(groceryItem.userId, userId)));
+  } catch (error) {
+    console.error('Failed to update grocery item in database');
+    throw error;
+  }
+}
+
+export async function deleteGroceryItemById({
+  id,
+  userId,
+}: {
+  id: string;
+  userId: string;
+}) {
+  try {
+    return await db
+      .delete(groceryItem)
+      .where(and(eq(groceryItem.id, id), eq(groceryItem.userId, userId)));
+  } catch (error) {
+    console.error('Failed to delete grocery item by id from database');
+    throw error;
+  }
+}
+
+export async function deleteCompletedGroceryItems({
+  userId,
+}: {
+  userId: string;
+}) {
+  try {
+    return await db
+      .delete(groceryItem)
+      .where(
+        and(eq(groceryItem.userId, userId), eq(groceryItem.completed, true)),
+      );
+  } catch (error) {
+    console.error('Failed to delete completed grocery items from database');
     throw error;
   }
 }
