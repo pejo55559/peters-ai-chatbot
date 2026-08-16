@@ -9,6 +9,7 @@ import {
   primaryKey,
   foreignKey,
   boolean,
+  integer,
 } from 'drizzle-orm/pg-core';
 
 export const user = pgTable('User', {
@@ -150,3 +151,32 @@ export const suggestion = pgTable(
 );
 
 export type Suggestion = InferSelectModel<typeof suggestion>;
+
+export const transaction = pgTable('Transaction', {
+  id: uuid('id').primaryKey().notNull().defaultRandom(),
+  userId: uuid('userId')
+    .notNull()
+    .references(() => user.id),
+  description: text('description').notNull(),
+  category: varchar('category', { length: 64 }).notNull(),
+  type: varchar('type', { enum: ['income', 'expense'] }).notNull(),
+  amountInCents: integer('amountInCents').notNull(),
+  occurredAt: timestamp('occurredAt').notNull(),
+  createdAt: timestamp('createdAt').notNull(),
+});
+
+export type Transaction = InferSelectModel<typeof transaction>;
+
+export const groceryItem = pgTable('GroceryItem', {
+  id: uuid('id').primaryKey().notNull().defaultRandom(),
+  userId: uuid('userId')
+    .notNull()
+    .references(() => user.id),
+  name: text('name').notNull(),
+  quantity: varchar('quantity', { length: 32 }),
+  category: varchar('category', { length: 64 }).notNull().default('Other'),
+  completed: boolean('completed').notNull().default(false),
+  createdAt: timestamp('createdAt').notNull(),
+});
+
+export type GroceryItem = InferSelectModel<typeof groceryItem>;
