@@ -29,12 +29,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { BankImport } from '@/components/bank-import';
 import type { Transaction } from '@/lib/db/schema';
 import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
   formatCents,
   isSameMonth,
+  startOfWeek,
 } from '@/lib/personal';
 
 function StatTile({ label, value }: { label: string; value: string }) {
@@ -99,6 +101,61 @@ function CategoryBars({
   );
 }
 
+function WeeklyTrend({
+  weeks,
+}: {
+  weeks: Array<{ label: string; total: number }>;
+}) {
+  const max = Math.max(...weeks.map((week) => week.total));
+
+  if (max === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No spending recorded in the last {weeks.length} weeks yet.
+      </p>
+    );
+  }
+
+  const maxIndex = weeks.findIndex((week) => week.total === max);
+
+  return (
+    <div className="flex items-end gap-2 h-36">
+      {weeks.map((week, index) => {
+        const isCurrent = index === weeks.length - 1;
+        const showValue = week.total > 0 && (isCurrent || index === maxIndex);
+        return (
+          <Tooltip key={week.label}>
+            <TooltipTrigger asChild>
+              <div className="flex-1 flex flex-col items-center justify-end gap-1 h-full min-w-0">
+                {showValue && (
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {formatCents(week.total)}
+                  </span>
+                )}
+                <div
+                  className="w-full max-w-10 rounded-t-[4px] bg-[#2a78d6] dark:bg-[#3987e5]"
+                  style={{
+                    height: `${Math.max((week.total / max) * 100, week.total > 0 ? 2 : 0)}%`,
+                  }}
+                />
+                <span className="text-xs text-muted-foreground truncate">
+                  {week.label}
+                </span>
+              </div>
+            </TooltipTrigger>
+            <TooltipContent>
+              Week of {week.label}: {formatCents(week.total)}
+              {isCurrent && ' (so far)'}
+            </TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
+
+const WEEKS_SHOWN = 8;
+
 export function FinanceDashboard({
   transactions,
 }: {
@@ -140,6 +197,28 @@ export function FinanceDashboard({
     .map(([category, total]) => ({ category, total }))
     .sort((a, b) => b.total - a.total);
 
+  const currentWeekStart = startOfWeek(now);
+  const weekBuckets = Array.from({ length: WEEKS_SHOWN }, (_, index) => {
+    const start = new Date(currentWeekStart);
+    start.setDate(start.getDate() - (WEEKS_SHOWN - 1 - index) * 7);
+    return {
+      time: start.getTime(),
+      label: start.toLocaleDateString('en-AU', {
+        day: 'numeric',
+        month: 'short',
+      }),
+      total: 0,
+    };
+  });
+  for (const entry of transactions) {
+    if (entry.type !== 'expense') continue;
+    const weekTime = startOfWeek(new Date(entry.occurredAt)).getTime();
+    const bucket = weekBuckets.find((week) => week.time === weekTime);
+    if (bucket) bucket.total += entry.amountInCents;
+  }
+  const thisWeek = weekBuckets[WEEKS_SHOWN - 1].total;
+  const lastWeek = weekBuckets[WEEKS_SHOWN - 2].total;
+
   const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
   return (
@@ -155,6 +234,26 @@ export function FinanceDashboard({
           value={formatCents(monthExpenses)}
         />
       </div>
+
+      <Card>
+        <CardHeader className="flex flex-row items-baseline justify-between space-y-0">
+          <CardTitle className="text-base">Weekly spending</CardTitle>
+          <span className="text-sm text-muted-foreground tabular-nums">
+            This week {formatCents(thisWeek)}
+            {lastWeek > 0 &&
+              ` · last week ${formatCents(lastWeek)} (${
+                thisWeek >= lastWeek ? '+' : '−'
+              }${Math.abs(
+                Math.round(((thisWeek - lastWeek) / lastWeek) * 100),
+              )}%)`}
+          </span>
+        </CardHeader>
+        <CardContent>
+          <WeeklyTrend
+            weeks={weekBuckets.map(({ label, total }) => ({ label, total }))}
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -260,6 +359,8 @@ export function FinanceDashboard({
           </form>
         </CardContent>
       </Card>
+
+      <BankImport />
 
       <Card>
         <CardHeader>

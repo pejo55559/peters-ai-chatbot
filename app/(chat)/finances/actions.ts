@@ -5,8 +5,11 @@ import { revalidatePath } from 'next/cache';
 import { auth } from '@/app/(auth)/auth';
 import {
   createTransaction,
+  createTransactions,
   deleteTransactionById,
+  getTransactionsByUserId,
 } from '@/lib/db/queries';
+import type { ParsedBankRow } from '@/lib/bank-import';
 
 export async function addTransaction(formData: FormData) {
   const session = await auth();
@@ -42,6 +45,86 @@ export async function addTransaction(formData: FormData) {
   });
 
   revalidatePath('/finances');
+}
+
+const MAX_IMPORT_ROWS = 5000;
+
+export async function importTransactions(rows: Array<ParsedBankRow>) {
+  const session = await auth();
+
+  if (!session?.user?.id) {
+    throw new Error('Unauthorized');
+  }
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('Nothing to import');
+  }
+  if (rows.length > MAX_IMPORT_ROWS) {
+    throw new Error(`Imports are capped at ${MAX_IMPORT_ROWS} rows at a time`);
+  }
+
+  const valid = rows.filter(
+    (row) =>
+      typeof row.description === 'string' &&
+      row.description.trim() !== '' &&
+      typeof row.category === 'string' &&
+      (row.type === 'income' || row.type === 'expense') &&
+      Number.isInteger(row.amountInCents) &&
+      row.amountInCents > 0 &&
+      /^\d{4}-\d{2}-\d{2}$/.test(row.occurredAt) &&
+      !Number.isNaN(new Date(row.occurredAt).getTime()),
+  );
+
+  const existing = await getTransactionsByUserId({ userId: session.user.id });
+  const dedupeKey = (
+    occurredAt: string,
+    amountInCents: number,
+    type: string,
+    description: string,
+  ) =>
+    `${occurredAt}|${amountInCents}|${type}|${description.trim().toLowerCase()}`;
+
+  const seen = new Set(
+    existing.map((entry) =>
+      dedupeKey(
+        new Date(entry.occurredAt).toISOString().slice(0, 10),
+        entry.amountInCents,
+        entry.type,
+        entry.description,
+      ),
+    ),
+  );
+
+  const fresh: typeof valid = [];
+  for (const row of valid) {
+    const key = dedupeKey(
+      row.occurredAt,
+      row.amountInCents,
+      row.type,
+      row.description,
+    );
+    if (seen.has(key)) continue;
+    seen.add(key);
+    fresh.push(row);
+  }
+
+  await createTransactions({
+    userId: session.user.id,
+    rows: fresh.map((row) => ({
+      description: row.description.trim().slice(0, 500),
+      category: row.category.trim().slice(0, 64) || 'Other',
+      type: row.type,
+      amountInCents: row.amountInCents,
+      occurredAt: new Date(row.occurredAt),
+    })),
+  });
+
+  revalidatePath('/finances');
+
+  return {
+    imported: fresh.length,
+    skipped: rows.length - fresh.length,
+  };
 }
 
 export async function removeTransaction(id: string) {

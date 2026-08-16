@@ -504,3 +504,28 @@ export async function deleteCompletedGroceryItems({
     throw error;
   }
 }
+
+export async function createTransactions({
+  userId,
+  rows,
+}: {
+  userId: string;
+  rows: Array<{
+    description: string;
+    category: string;
+    type: 'income' | 'expense';
+    amountInCents: number;
+    occurredAt: Date;
+  }>;
+}) {
+  if (rows.length === 0) return;
+  try {
+    const createdAt = new Date();
+    return await db
+      .insert(transaction)
+      .values(rows.map((row) => ({ ...row, userId, createdAt })));
+  } catch (error) {
+    console.error('Failed to bulk create transactions in database');
+    throw error;
+  }
+}
